@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carnivore Attacks Canada</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f4f3f0;
+    --surface-1: #fcfcfb;
+    --border: #e2e1dc;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #7a7974;
+    --grid: #e8e7e3;
+    --land-0: #f0efec;      /* province with 0 attacks */
+    --seq-1: #e4e3df;       /* gray ramp for province counts */
+    --seq-2: #c9c8c2;
+    --seq-3: #a9a8a1;
+    --s1: #2a78d6;          /* blue   */
+    --s2: #eb6834;          /* orange */
+    --s3: #1baf7a;          /* aqua   */
+    --other: #9b9a94;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --surface-0: #111110; --surface-1: #1a1a19; --border: #2e2e2c;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8e8d86;
+      --grid: #2a2a28; --land-0: #262624; --seq-1: #34342f; --seq-2: #4a4a45; --seq-3: #66655f;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --other: #77766f;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-0: #111110; --surface-1: #1a1a19; --border: #2e2e2c;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8e8d86;
+    --grid: #2a2a28; --land-0: #262624; --seq-1: #34342f; --seq-2: #4a4a45; --seq-3: #66655f;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --other: #77766f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  p.lede { color: var(--text-secondary); margin: 0 0 20px; max-width: 75ch; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .l { color: var(--text-secondary); font-size: 13px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-bottom: 12px; }
+  .controls label { color: var(--text-secondary); font-size: 13px; }
+  select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+           background: var(--surface-1); color: var(--text-primary); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+          border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); }
+  .chip[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  #leaflet { height: 640px; border-radius: 8px; border: 1px solid var(--border); }
+  @media (max-width: 860px) { #leaflet { height: 460px; } }
+  .leaflet-container { font: inherit; background: var(--land-0); }
+  .leaflet-tooltip, .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+    box-shadow: 0 4px 16px rgb(0 0 0 / .12); }
+  .leaflet-tooltip { font-size: 13px; padding: 6px 8px; border-radius: 6px; }
+  .leaflet-popup-content { font-size: 13px; line-height: 1.45; margin: 10px 12px; }
+  .leaflet-popup-content b.h { display: block; margin-bottom: 2px; }
+  .leaflet-popup-content .k, .leaflet-tooltip .k { color: var(--text-muted); }
+  .leaflet-popup-content .notes { margin-top: 6px; max-height: 140px; overflow-y: auto; color: var(--text-secondary); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .legend i.hollow { background: var(--surface-1) !important; border: 2px solid var(--other); }
+  .legend .ramp i { border-radius: 2px; margin-right: 0; width: 18px; }
+  .note { color: var(--text-muted); font-size: 12px; margin-top: 8px; }
+  #tip { position: fixed; pointer-events: none; z-index: 10; max-width: 320px; padding: 8px 10px;
+         background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+         box-shadow: 0 4px 16px rgb(0 0 0 / .12); font-size: 13px; opacity: 0; }
+  #tip b { display: block; margin-bottom: 2px; }
+  #tip .k { color: var(--text-muted); }
+  #bars svg { width: 100%; display: block; }
+  .bar-label { fill: var(--text-secondary); font-size: 12px; }
+  .bar-val { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .method { margin-top: 16px; }
+  .method ul { margin: 0; padding-left: 18px; color: var(--text-secondary); }
+  .method li { margin-bottom: 4px; }
+  details { margin-top: 16px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .tablewrap { overflow-x: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Carnivore attacks on people in Canada</h1>
+  <p class="lede">Where the 335 recorded attacks (1951–2019) happened, and whether each one is relevant to
+    hikers and climbers, meaning it happened in forest or in hills or mountains during an outdoor activity.
+    Dots show the attacks with coordinates. Click a dot for details, and switch to the terrain map
+    (top-right of the map) to see the landscape around each attack.</p>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card controls">
+    <label for="colorBy">Colour dots by</label>
+    <select id="colorBy">
+      <option value="relevance">Hiker/climber relevance</option>
+      <option value="terrain">Terrain</option>
+      <option value="landcover">Land cover</option>
+    </select>
+    <label>Species</label>
+    <div class="chips" id="speciesChips"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" id="map">
+      <h2 id="mapTitle">Attack locations</h2>
+      <div id="leaflet" role="region" aria-label="Map of Canada with attack locations"></div>
+      <div class="legend" id="legend"></div>
+      <div class="note" id="mapNote"></div>
+    </div>
+    <div class="card" id="bars">
+      <h2>Attacks by setting, split by relevance</h2>
+      <div id="barSvg"></div>
+      <div class="legend" id="barLegend"></div>
+      <div class="note">Includes all attacks, with or without coordinates.</div>
+    </div>
+  </div>
+
+  <div class="card method">
+    <h2>How the relevance classification works</h2>
+    <ul>
+      <li><b>Setting:</b> comes from the recorded human activity. Backcountry recreation covers hiking,
+        sport and camping. Home, farm and settlement covers yards, farming and children playing near home.
+        Hunting, fishing and work forms a separate group.</li>
+      <li><b>Terrain:</b> uses Open-Meteo elevation at the point and on a 3 km ring around it.
+        <i>Mountains</i> means 1500 m or higher, or more than 400 m of local relief.
+        <i>Hills</i> means 120–400 m of relief. Anything less is <i>flat</i>.</li>
+      <li><b>Land cover:</b> uses MODIS MCD12Q1 (2019, IGBP classes, 500 m) in a 5 × 5 km window around the point.
+        <i>Forest</i> means at least 40 % of the window is forest or woody savanna.</li>
+      <li><b>Relevant</b> means a non-settlement activity in forest, hills or mountains, or any backcountry recreation.
+        <b>Not relevant</b> means home, farm or settlement, or hunting and work in cropland or urban areas.
+        <b>Undetermined</b> means the activity is unknown and there are no coordinates, so the environment can't be checked.</li>
+      <li><b>Map:</b> built with Leaflet. Base map tiles are © OpenStreetMap contributors (ODbL), and the terrain map is OpenTopoMap (CC-BY-SA).
+        Province borders come from the Click That 'Hood Canada GeoJSON.</li>
+      <li>Coordinates in the source data are approximate. Two points that lie in the USA (case 4237 in Texas, case 4236 in Idaho) were dropped as data-entry errors. Those attacks still count toward their province.</li>
+    </ul>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <details>
+      <summary>Table of all attacks</summary>
+      <div class="tablewrap" style="max-height:420px"><table id="table"></table></div>
+    </details>
+  </div>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const SCHEMES = {
+  relevance: {
+    title: "Attack locations by hiker/climber relevance",
+    key: d => d.hiker_relevant === true ? "relevant" : d.hiker_relevant === false ? "not relevant" : "undetermined",
+    cats: [["relevant", "--s2"], ["not relevant", "--s1"], ["undetermined", "--other", true]],
+  },
+  terrain: {
+    title: "Attack locations by terrain",
+    key: d => d.terrain,
+    cats: [["mountains", "--s2"], ["hills", "--s3"], ["flat", "--s1"]],
+  },
+  landcover: {
+    title: "Attack locations by land cover",
+    key: d => d.landcover === "forest" ? "forest"
+            : d.landcover === "cropland/urban" ? "cropland / urban"
+            : ["open", "shrubland", "wetland"].includes(d.landcover) ? "open / shrub" : "other",
+    cats: [["forest", "--s3"], ["open / shrub", "--s2"], ["cropland / urban", "--s1"], ["other", "--other"]],
+  },
+};
+const REL_ORDER = [["relevant", "--s2"], ["not relevant", "--s1"], ["undetermined", "--other"]];
+
+const tip = d3.select("#tip");
+function showTip(ev, html) {
+  tip.html(html).style("opacity", 1);
+  const r = tip.node().getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+  tip.style("left", x + "px").style("top", y + "px");
+}
+const hideTip = () => tip.style("opacity", 0);
+const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+
+Promise.all([
+  d3.json("../data/canada_provinces.geojson"),
+  d3.json("../data/canada_attacks.json"),
+]).then(([geo, data]) => {
+  const species = [...d3.rollup(data, v => v.length, d => d.species)].sort((a, b) => b[1] - a[1]).map(d => d[0]);
+  const state = { colorBy: "relevance", species: new Set(species) };
+
+  // ---- tiles
+  const tiles = [
+    ["Recorded attacks", data.length],
+    ["With coordinates", data.filter(d => d.lat != null).length],
+    ["Relevant to hikers/climbers", data.filter(d => d.hiker_relevant === true).length],
+    ["Not relevant", data.filter(d => d.hiker_relevant === false).length],
+    ["Undetermined", data.filter(d => d.hiker_relevant == null).length],
+  ];
+  d3.select("#tiles").selectAll("div").data(tiles).join("div").attr("class", "card tile")
+    .html(d => `<div class="v">${d[1]}</div><div class="l">${d[0]}</div>`);
+
+  // ---- species chips
+  d3.select("#speciesChips").selectAll("button").data(species).join("button")
+    .attr("class", "chip").attr("aria-pressed", "true").text(d => d)
+    .on("click", function (ev, s) {
+      state.species.has(s) ? state.species.delete(s) : state.species.add(s);
+      if (state.species.size === 0) species.forEach(x => state.species.add(x));
+      d3.selectAll("#speciesChips .chip").attr("aria-pressed", d => state.species.has(d));
+      render();
+    });
+  d3.select("#colorBy").on("change", ev => { state.colorBy = ev.target.value; render(); });
+
+  // ---- map scaffold (Leaflet)
+  const map = L.map("leaflet", { minZoom: 3, maxZoom: 16, zoomSnap: 0.25, worldCopyJump: true });
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+    maxZoom: 17,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ' +
+      'SRTM | style &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  });
+  const provLayer = L.geoJSON(geo, { style: { color: "#52514e", weight: 1, opacity: 0.5, fillOpacity: 0 } });
+  const dotLayer = L.featureGroup().addTo(map);
+  L.control.layers({ "OpenStreetMap": osm, "Terrain (OpenTopoMap)": topo },
+                   { "Province borders": provLayer, "Attacks": dotLayer }).addTo(map);
+  L.control.scale({ imperial: false }).addTo(map);
+  const located = data.filter(d => d.lat != null).map(d => [d.lat, d.lon]);
+  map.fitBounds(L.latLngBounds(located).pad(0.05));
+
+  provLayer.eachLayer(l => l.on("mouseover", () => l.setStyle({ weight: 2, opacity: 0.9 }))
+                            .on("mouseout", () => provLayer.resetStyle(l)));
+
+  // ---- bars scaffold
+  const settingOrder = ["backcountry recreation", "walking in nature", "recreation (unspecified)",
+    "walking (setting unknown)", "hunting / fishing / work", "home / farm / settlement", "unknown"];
+
+  function render() {
+    const scheme = SCHEMES[state.colorBy];
+    const colorOf = Object.fromEntries(scheme.cats.map(([k, v]) => [k, css(v)]));
+    const hollowOf = Object.fromEntries(scheme.cats.map(([k, , h]) => [k, !!h]));
+    const rows = data.filter(d => state.species.has(d.species));
+    const pts = rows.filter(d => d.lat != null);
+
+    // provinces: hover tooltip with counts for the current species selection
+    provLayer.eachLayer(l => {
+      const name = l.feature.properties.name;
+      const pr = rows.filter(d => d.province === name);
+      const g = pr.filter(d => d.lat != null).length;
+      const rel = pr.filter(d => d.hiker_relevant === true).length;
+      l.bindTooltip(`<b>${esc(name)}</b><br>${pr.length} attacks<br>` +
+        `<span class="k">${g} with coordinates · ${rel} hiker-relevant</span>`, { sticky: true });
+    });
+
+    // dots: undetermined/other drawn first so coloured ones sit on top
+    const order = Object.fromEntries(scheme.cats.map(([k], i) => [k, -i]));
+    const sorted = [...pts].sort((a, b) => order[scheme.key(a)] - order[scheme.key(b)]);
+    dotLayer.clearLayers();
+    for (const d of sorted) {
+      const k = scheme.key(d), c = colorOf[k], hollow = hollowOf[k];
+      L.circleMarker([d.lat, d.lon], {
+        radius: 6, weight: hollow ? 2 : 1.5,
+        color: hollow ? c : "#ffffff", fillColor: hollow ? "#ffffff" : c, fillOpacity: 1,
+      })
+        .bindTooltip(`<b>${esc(d.species)} · ${esc(d.year_label)}</b><br>${esc(d.place || d.province)}<br><span class="k">${k}</span>`)
+        .bindPopup(dotPopup(d), { maxWidth: 320 })
+        .addTo(dotLayer);
+    }
+
+    d3.select("#mapTitle").text(scheme.title);
+    const counts = d3.rollup(pts, v => v.length, scheme.key);
+    d3.select("#legend").html(
+      scheme.cats.map(([k, v, h]) => `<span><i class="${h ? "hollow" : ""}" style="background:${css(v)}"></i>${k} (${counts.get(k) || 0})</span>`).join(""));
+    d3.select("#mapNote").text(`${pts.length} of ${rows.length} selected attacks have coordinates.`);
+
+    renderBars(rows);
+    renderTable(rows);
+  }
+
+  function dotPopup(d) {
+    const rel = d.hiker_relevant === true ? "Relevant" : d.hiker_relevant === false ? "Not relevant" : "Undetermined";
+    const note = d.notes ? `<div class="notes">${esc(d.notes)}</div>` : "";
+    return `<b class="h">${esc(d.species)} · ${esc(d.year_label)}</b>` +
+      `${esc(d.place || d.province)}<br>` +
+      `<span class="k">Activity:</span> ${esc(d.activity || "unknown")}<br>` +
+      `<span class="k">Terrain:</span> ${d.terrain} (${d.elevation_m} m, relief ${d.relief_m} m)<br>` +
+      `<span class="k">Land cover:</span> ${d.landcover} (${Math.round(d.forest_share * 100)}% forest)<br>` +
+      `<span class="k">Outcome:</span> ${d.outcome || "unknown"} · <b style="display:inline">${rel}</b>${note}`;
+  }
+
+  function renderBars(rows) {
+    const relKey = SCHEMES.relevance.key;
+    const groups = settingOrder.map(s => {
+      const r = rows.filter(d => d.setting === s);
+      let x0 = 0;
+      const segs = REL_ORDER.map(([k, c]) => {
+        const n = r.filter(d => relKey(d) === k).length;
+        const seg = { k, c, n, x0 }; x0 += n; return seg;
+      });
+      return { s, total: r.length, segs };
+    });
+    const W = 380, rowH = 34, left = 0, top = 4;
+    const H = top + groups.length * rowH;
+    const x = d3.scaleLinear().domain([0, d3.max(groups, g => g.total) || 1]).range([0, W - 40]);
+    const svg = d3.select("#barSvg").selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${W} ${H}`);
+    const g = svg.selectAll("g.row").data(groups, d => d.s).join(enter => {
+      const e = enter.append("g").attr("class", "row");
+      e.append("text").attr("class", "bar-label").attr("y", 11);
+      e.append("g").attr("class", "segs");
+      e.append("text").attr("class", "bar-val");
+      return e;
+    }).attr("transform", (d, i) => `translate(${left},${top + i * rowH})`);
+    g.select(".bar-label").text(d => d.s);
+    g.select(".bar-val").attr("x", d => x(d.total) + 6).attr("y", 26).text(d => d.total);
+    g.select(".segs").selectAll("rect").data(d => d.segs.filter(s => s.n > 0)).join("rect")
+      .attr("x", s => x(s.x0) + (s.x0 ? 1 : 0)).attr("y", 16).attr("height", 14).attr("rx", 3)
+      .attr("width", s => Math.max(1, x(s.n) - (s.x0 ? 1 : 0) - 1))
+      .attr("fill", s => css(s.c))
+      .on("mousemove", function (ev, s) {
+        const grp = d3.select(this.parentNode).datum();
+        showTip(ev, `<b>${esc(grp.s)}</b>${s.k}: ${s.n} of ${grp.total}`);
+      })
+      .on("mouseleave", hideTip);
+    d3.select("#barLegend").html(REL_ORDER.map(([k, v]) => `<span><i style="background:${css(v)}"></i>${k}</span>`).join(""));
+  }
+
+  const cols = [["id", "Case"], ["year_label", "Year"], ["species", "Species"], ["province", "Province"],
+    ["place", "Place"], ["activity", "Activity"], ["setting", "Setting"], ["terrain", "Terrain"],
+    ["landcover", "Land cover"], ["outcome", "Outcome"], ["hiker_relevant", "Hiker-relevant"]];
+  function renderTable(rows) {
+    const t = d3.select("#table");
+    t.selectAll("thead").data([0]).join("thead").selectAll("tr").data([0]).join("tr")
+      .selectAll("th").data(cols).join("th").text(c => c[1]);
+    t.selectAll("tbody").data([0]).join("tbody").selectAll("tr").data(rows, d => d.id).join("tr")
+      .selectAll("td").data(d => cols.map(([k]) => [k, d[k]])).join("td")
+      .attr("class", ([k]) => k === "id" ? "num" : null)
+      .text(([k, v]) => k === "hiker_relevant" ? (v === true ? "yes" : v === false ? "no" : "?") : (v ?? "–"));
+  }
+
+  render();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+}).catch(err => {
+  document.querySelector("main").insertAdjacentHTML("beforeend",
+    `<p style="color:var(--text-secondary)">Could not load data (${esc(err.message)}). Serve the repo root over HTTP:
+     <code>uv run python -m http.server</code>, then open <code>/web/canada_map.html</code>.</p>`);
+});
+</script>
+</body>
+</html>
